@@ -1,22 +1,23 @@
 
 #define VERBOSE_SEND
 
-static int sensorPin = A0;
+static int sensorPin = 34;
+static int outPin=23;
 int sensorValue;
 int oldSensorValue;
-static int sensorLimit=400;
+static int sensorLimit=800;
 int once = 0;
+int counter=0;
 /*
-static int outPin=13;
 int eepromval;
 int eepromaddr=0;
-int counter=0;
 int storagefactor=2; // we can save vals 1 to 255 and as sensorLimit is 400 we scale vals to half.
 */
 
-#include <ESP8266WiFi.h>
+//#include "esp_wifi.h"
+#include <WiFi.h>
 #include <Ticker.h>
-#include <AsyncMqttClient.h>
+#include <AsyncMQTT_ESP32.h>
 
 /* credentials.h contains defines of WIFI_SSID and WIFI_PASSWORD */
 #include "credentials.h"
@@ -31,16 +32,20 @@ int storagefactor=2; // we can save vals 1 to 255 and as sensorLimit is 400 we s
 
 AsyncMqttClient mqttClient;
 Ticker mqttReconnectTimer;
-
+/*
 WiFiEventHandler wifiConnectHandler;
 WiFiEventHandler wifiDisconnectHandler;
+*/
 Ticker wifiReconnectTimer;
 
 void connectToWifi() {
   Serial.println("Connecting to Wi-Fi...");
+  WiFi.setSleep(false);
+  WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 }
 
+/*
 void onWifiConnect(const WiFiEventStationModeGotIP& event) {
   (void)event;
   Serial.println("Connected to Wi-Fi.");
@@ -53,7 +58,7 @@ void onWifiDisconnect(const WiFiEventStationModeDisconnected& event) {
   mqttReconnectTimer.detach(); // ensure we don't reconnect to MQTT while reconnecting to Wi-Fi
   wifiReconnectTimer.once(2, connectToWifi);
 }
-
+*/
 void connectToMqtt() {
   Serial.println("Connecting to MQTT...");
   mqttClient.connect();
@@ -89,11 +94,11 @@ void setup() {
   Serial.println("Start");
   Serial.println("GPLv3");
 
-  wifiConnectHandler = WiFi.onStationModeGotIP(onWifiConnect);
-  wifiDisconnectHandler = WiFi.onStationModeDisconnected(onWifiDisconnect);
+  //wifiConnectHandler = WiFi.onStationModeGotIP(onWifiConnect);
+  //wifiDisconnectHandler = WiFi.onStationModeDisconnected(onWifiDisconnect);
 
-  mqttClient.onConnect(onMqttConnect);
-  mqttClient.onDisconnect(onMqttDisconnect);
+  //mqttClient.onConnect(onMqttConnect);
+  //mqttClient.onDisconnect(onMqttDisconnect);
   //mqttClient.onSubscribe(onMqttSubscribe);
   //mqttClient.onUnsubscribe(onMqttUnsubscribe);
   mqttClient.onPublish(onMqttPublish);
@@ -102,10 +107,12 @@ void setup() {
   connectToWifi();
 
   Serial.println("Wifi has run");
-  Serial.println();
+  delay(5000);
+  connectToMqtt();
+  Serial.println("MQTT has run");
 
-//  pinMode(outPin, OUTPUT);
-//  digitalWrite(outPin, LOW);
+  pinMode(outPin, OUTPUT);
+  digitalWrite(outPin, HIGH);
 }
 
 
@@ -121,29 +128,32 @@ void publish(String t, String v) {
 void loop() {  
   sensorValue = analogRead(sensorPin);
 
-  if (sensorValue != oldSensorValue) {
-    oldSensorValue = sensorValue;
+//  if (sensorValue != oldSensorValue) {
+  if ((sensorValue - oldSensorValue > 100) || (sensorValue - oldSensorValue < -100)) {
     Serial.print("Sensor: ");
     Serial.println(sensorValue);
     publish(String("1"), String(sensorValue));
+    oldSensorValue = sensorValue;
   }
 
-  /*
   if (sensorValue < sensorLimit) {
-    counter++;
+    Serial.println("Alarm counter");
     if (counter > 20) {
-      if (once++ == 0) {
-	if (sensorValue < storagefactor)
-	  sensorValue = storagefactor; // maps to 1
-	EEPROM.write(eepromaddr,sensorValue/storagefactor);
-      }
-      publish(outPin, sensorValue);
+      Serial.println("Alarm!");
+      digitalWrite(outPin, LOW);
+      publish(String("1"), String(sensorValue));
+    } else {
+      counter++;
     }
-  } else {
-    counter=0;
-    digitalWrite(outPin, LOW);
   }
-   
-  */
+  if (counter && sensorValue > 4000) {
+    Serial.println("Reset");
+    if (counter > 0)
+      counter--; 
+    if (counter == 0)
+      digitalWrite(outPin, HIGH);
+  }
+      
+  // once per sec we test
   delay(1000);
 }
